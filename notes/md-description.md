@@ -1,12 +1,5 @@
 # Process
 
-## Rules
-
-1. **Blue** — actions
-2. **Gray** — texts of messages
-3. **Yellow** — conditions
-4. **Green** — logs
-
 ## Stack
 
 1. OpenAI API
@@ -64,16 +57,62 @@ erDiagram
     }
 
     USERS {
-        int id PK
+        int id PK "Telegram user_id"
         string username
     }
 ```
 
-### Example
 
-Picked: «Боюс где две один».
+---
 
-Пример значений с фото: `26964.52`, `37290.37` (счётчики Меркурий 230 AR-03 R, спот «САША»).
+## Architecture
+
+The bot is **event-driven**: every incoming message triggers a handler, which runs and returns. There is no way to pause a function and wait for the next user message — each message is a separate event.
+
+Multi-step flows (photo → spot choice → confirmation) are handled with **FSM (Finite State Machine)**. Each user has a current state stored in `FSMContext`. Handlers are registered for specific states and only fire when the user is in the matching state.
+
+### States
+
+```
+IDLE (default, no active state)
+  → photo or number received  → waiting_spot_choice   [saved: value, photo_path]
+  → spot selected             → waiting_confirmation  [saved: + spot_num]
+  → confirmed                 → IDLE                  [write to DB, clear state]
+  → /cancel (any state)       → IDLE                  [clear state, no write]
+
+  → /add_spot                 → waiting_spot_data
+  → spot data received        → IDLE                  [write to SPOTS, clear state]
+  → /cancel                   → IDLE                  [clear state]
+```
+
+Defined as:
+
+```python
+class MeterForm(StatesGroup):
+    waiting_spot_choice  = State()
+    waiting_confirmation = State()
+
+class AddSpotForm(StatesGroup):
+    waiting_spot_data = State()
+```
+
+### Storage
+
+FSM state is backed by `MemoryStorage` (in-RAM). Data is lost on restart — acceptable for this bot: the user simply starts over, no DB data is lost.
+
+### Project structure
+
+```
+bot/
+  handlers/
+    meter.py      # main flow handlers (photo → spot → confirm)
+    commands.py   # /start, /data, /add_spot, /sync
+  states.py       # MeterForm(StatesGroup)
+  db.py           # write_to_db, get_records, ...
+  sheets.py       # sync to Google Sheets
+  photo.py        # extract_data_from_photo (GPT-4o Vision)
+  main.py         # entry point, router registration
+```
 
 ---
 
@@ -84,7 +123,7 @@ flowchart TD
     Start([Start])
     Receive[Receive input]
     HasPhoto{If there is a photo}
-    OneLine{If there is only one line with integer}
+    OneLine{If there is only one \n line with integer }
     OtherInput{If any other input}
 
     ExtractFromPhoto[Extract from photo]
@@ -104,7 +143,8 @@ flowchart TD
     VerifyChoice{correct?}
     AskRetry4[Ask retry]
 
-    WriteDB["Write to DB:<br/>- Get current data<br/>- Get user name, retrieve user_id<br/>- Write all data to new entry"]
+    WriteDB["Write to DB:<br/>- Get data from FSM context<br/>- Get user_id from Telegram context<br/>- Set date = datetime.now()<br/>- Write all data to new entry"]
+    SyncGS[Sync to Google Sheets: append row]
     SendSuccess[Send: Запись успешно сохранена]
 
     Start --> Receive
@@ -130,7 +170,8 @@ flowchart TD
     VerifyChoice -->|if correct| WriteDB
     VerifyChoice -->|if incorrect| AskRetry4
 
-    WriteDB --> SendSuccess
+    WriteDB --> SyncGS
+    SyncGS --> SendSuccess
 ```
 
 ---
@@ -148,6 +189,18 @@ flowchart TD
 - Extract data from photo
 - If data is invalid → try extract one more
 - If still invalid, return None
+
+### Extract data from photo
+
+**Input:** image file path
+**Output:** `float` or `None`
+
+- Encode image to base64
+- Send to **GPT-4o Vision** with prompt:
+  > «На фото счётчик. Извлеки показание — только число без единиц. Если не можешь определить — ответь null.»
+- Parse response: strip whitespace, replace `,` → `.`, cast to `float`
+- If parsing fails or response is `null` → retry once (second API call)
+- If still invalid → return `None`
 
 ### Send multi-choice menu with names of spots
 
@@ -182,11 +235,79 @@ Write choice to `<s_num>`.
 
 ### Write to DB
 
-- Get current data
-- Get user name, retrieve user_id
-- Write all data to new entry
+- Get data from FSM context: `value`, `photo_path`, `spot_num`
+- Get `user_id` and `username` from Telegram message context
+- Set `date = datetime.now()`
+- Write all data to new entry in RECORDS
 
 Лог: `Запись успешно сохранена`
+
+### Sync to Google Sheets (append row)
+
+**Trigger:** after successful `Write to DB`
+
+- Append row to sheet: `[date, spot_name, value, username]`
+
+### Sync DB to Sheets (full rewrite)
+
+**Trigger:** `/sync` command
+
+- Fetch all records from RECORDS joined with SPOTS and USERS
+- Overwrite sheet row by row (do not clear first — avoids data loss if connection drops mid-write)
+- Use `gspread` batch update
+
+---
+
+## Logging
+
+Standard Python `logging` from stdlib. Configured once at entry point; each module uses `logger = logging.getLogger(__name__)`.
+
+Output: console + `bot.log` file.
+
+### Levels
+
+| Level | When |
+|---|---|
+| `INFO` | Bot start, user commands, successful DB write |
+| `WARNING` | Invalid input, GPT retry, user cancelled |
+| `ERROR` | API failure (OpenAI / Telegram), DB write failure |
+| `DEBUG` | Raw GPT responses, SQL queries (dev only) |
+
+### Log points
+
+```
+INFO    /start from user_id=123 (username=foo)
+INFO    Photo received, saved to /img/abc.jpg
+WARNING GPT returned null, retry #1
+ERROR   GPT returned null after retry, returning None
+INFO    User selected spot_num=2
+INFO    Record saved: spot=2, value=1234.5, date=2026-05-08, user=123
+ERROR   DB write failed: <traceback>
+```
+
+### Do not log
+
+- Base64 image data
+- API tokens and keys
+
+---
+
+## Google Sheets
+
+SQLite is the source of truth. Google Sheets is a read-only mirror — updated after every successful DB write.
+
+Quick view inside the bot is handled by `/data` (last 10 records). Full history is available via the Sheets link returned by `/data`.
+
+### Sync to Sheets
+
+**Trigger:** after successful `Write to DB`
+
+- Append a row to the sheet: `[date, spot_name, value, username]`
+- Use `gspread` library
+
+### Do not use Sheets as DB
+
+No transactions, no FK, slow queries — SQLite is strictly better for storage.
 
 ---
 
@@ -215,7 +336,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     Cmd(["/data"])
-    Extract[Extract first 10 entries from RECORDS]
+    Extract[Extract last 10 entries from RECORDS ordered by date DESC]
     SendData["Send:<br/>Ссылка на полную таблицу link_to_sheets<br/>Последние 10 записей:<br/>- name1: value1<br/>  Дата: date1<br/>  ...<br/>- name10: value10<br/>  Дата: date10"]
 
     Cmd --> Extract
@@ -236,30 +357,68 @@ flowchart TD
 
 ### `/add_spot`
 
+Sets state → `AddSpotForm.waiting_spot_data`.
+
 ```mermaid
 flowchart TD
     Cmd(["/add_spot"])
     SendPrompt["Send: Введите данные нового счетчика в формате имя номер"]
-    Receive["Receive: split into variables and write to SPOTS"]
+    Receive["Receive input (state: waiting_spot_data)"]
     Valid{valid?}
     SendInvalid[Send: Неверный формат]
-    StartOver[Start over]
     WriteSpots[Write to SPOTS]
+    ClearState[Clear state → IDLE]
 
     Cmd --> SendPrompt
     SendPrompt --> Receive
     Receive --> Valid
     Valid -->|Yes| WriteSpots
     Valid -->|No| SendInvalid
-    SendInvalid --> StartOver
+    SendInvalid --> Receive
+    WriteSpots --> ClearState
 ```
 
 **Send:** «Введите данные нового счетчика в формате `имя номер`.»
 
-**Receive:** split into variables and write to SPOTS.
+**Receive:** split into variables. If valid → write to SPOTS, clear state. If invalid → ask again (stay in `waiting_spot_data`).
 
-- Если `valid?` → Yes: запись в SPOTS
-- Если `valid?` → No: Send «Неверный формат» → Start over
+---
+
+### `/cancel`
+
+Clears FSM state from any active state → returns to IDLE. No data is written.
+
+```mermaid
+flowchart TD
+    Cmd(["/cancel"])
+    HasState{active state?}
+    Clear[Clear state → IDLE]
+    SendCancelled[Send: Действие отменено]
+    SendIdle[Send: Нет активного действия]
+
+    Cmd --> HasState
+    HasState -->|Yes| Clear
+    Clear --> SendCancelled
+    HasState -->|No| SendIdle
+```
+
+---
+
+### `/sync`
+
+```mermaid
+flowchart TD
+    Cmd(["/sync"])
+    Fetch[Fetch all records from RECORDS joined with SPOTS and USERS]
+    Write[Overwrite sheet row by row]
+    SendSuccess[Send: Таблица синхронизирована]
+
+    Cmd --> Fetch
+    Fetch --> Write
+    Write --> SendSuccess
+```
+
+**Send:** «Таблица синхронизирована.»
 
 ---
 

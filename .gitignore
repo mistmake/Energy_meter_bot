@@ -216,3 +216,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Google Cloud credentials
+gcp-credentials.json
+
+# Saved meter photos (keep folder, ignore contents)
+img/*
+!img/.gitkeep
+
+# Bot runtime
+bot.log
+*.db
