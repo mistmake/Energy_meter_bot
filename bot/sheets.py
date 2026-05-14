@@ -1,18 +1,14 @@
-from datetime import datetime
-
 import gspread
 from google.oauth2.service_account import Credentials
 from gspread import Worksheet
 
 from bot.config import settings
-from bot.db import Record
+from bot.db import SpotsSummary
 
 _SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/drive",
 ]
-
-_HEADER = ["Дата", "Счётчик", "Значение", "Пользователь"]
 
 _worksheet: Worksheet | None = None
 
@@ -25,30 +21,22 @@ def _get_worksheet() -> Worksheet:
         )
         client = gspread.authorize(creds)
         _worksheet = client.open_by_key(settings.google_sheet_id).sheet1
-        _ensure_header(_worksheet)
     return _worksheet
-
-
-def _ensure_header(ws: Worksheet) -> None:
-    first_row = ws.row_values(1)
-    if first_row != _HEADER:
-        ws.update(range_name="A1", values=[_HEADER])
 
 
 def get_sheet_url() -> str:
     return f"https://docs.google.com/spreadsheets/d/{settings.google_sheet_id}/"
 
 
-def _format_row(date: datetime, spot_name: str, value: float, username: str | None) -> list:
-    return [date.strftime(settings.datetime_format), spot_name, value, username or ""]
+def _cell(value: float | None) -> float | str:
+    return "" if value is None else value
 
 
-def append_row(date: datetime, spot_name: str, value: float, username: str | None) -> None:
+def full_sync(summary: SpotsSummary) -> None:
     ws = _get_worksheet()
-    ws.append_row(_format_row(date, spot_name, value, username), value_input_option="USER_ENTERED")
-
-
-def full_sync(records: list[Record]) -> None:
-    ws = _get_worksheet()
-    rows = [_HEADER] + [_format_row(r.date, r.spot_name, r.value, r.username) for r in records]
+    header = ["Счётчик", "Предыдущее", "Последнее", "Разница"]
+    rows = [header]
+    for s in summary.spots:
+        rows.append([s.name, _cell(s.prev_value), _cell(s.curr_value), _cell(s.diff)])
+    ws.clear()
     ws.update(range_name="A1", values=rows, value_input_option="USER_ENTERED")

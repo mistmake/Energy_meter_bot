@@ -22,7 +22,7 @@ class WhitelistMiddleware(BaseMiddleware):
             return await handler(event, data)
         logger.warning(f"Access denied: user_id={user.id} (username={user.username})")
         if isinstance(event, Message):
-            await event.answer("У вас нет доступа к этому боту.")
+            await event.answer("🔒 У вас нет доступа к этому боту.")
         elif isinstance(event, CallbackQuery):
-            await event.answer("Нет доступа", show_alert=True)
+            await event.answer("🔒 Нет доступа", show_alert=True)
         return None

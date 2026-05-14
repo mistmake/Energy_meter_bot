@@ -16,7 +16,7 @@ Telegram-бот для учёта показаний счётчиков. Пол�
 - **Telegram Bot Token** — у [@BotFather](https://t.me/BotFather)
 - **OpenAI API Key** — на [platform.openai.com](https://platform.openai.com/api-keys)
 - **Google Cloud Service Account JSON** + ID Google Sheet, расшаренной с email сервисного аккаунта (см. `notes/md-description.md`)
-- **Свой Telegram user_id** — у [@userinfobot](https://t.me/userinfobot)
+- **Telegram user_id** (свой и тех, кому открываете доступ) — у [@userinfobot](https://t.me/userinfobot). Список перечисляется через запятую в `WHITELIST_USER_IDS`; пользователи вне списка получают отказ.
 
 ### 2. Настроить
 
@@ -45,8 +45,9 @@ python -m bot.main
 | Команда | Действие |
 |---|---|
 | `/start` | Запуск бота, показ клавиатуры |
-| `/data` | Последние 10 записей + ссылка на Google Sheet |
-| `/add_spot` | Добавить новый счётчик (формат: `имя номер`) |
+| `/data` | Расход с прошлого замера по каждому счётчику + ссылка на Google Sheet |
+| `/add_spot` | Добавить новый счётчик (введите имя) |
+| `/undo` | Удалить свою последнюю запись (с подтверждением) |
 | `/sync` | Полная синхронизация БД → Google Sheets |
 | `/cancel` | Отмена текущего действия |
 
@@ -60,7 +61,7 @@ Event-driven бот с FSM (Finite State Machine) для многошаговы�
 bot/
   handlers/
     meter.py       # фото/текст → выбор счётчика → подтверждение
-    commands.py    # /start, /data, /add_spot, /sync, /cancel
+    commands.py    # /start, /data, /add_spot, /undo, /sync, /cancel
   states.py        # FSM-состояния
   db.py            # SQLite CRUD
   sheets.py        # Google Sheets sync
@@ -70,7 +71,9 @@ bot/
   main.py          # entry point
 notes/
   md-description.md  # детальное описание проекта
+  deploy.md          # инструкции по деплою на сервер
 img/               # сохранённые фото счётчиков
+seed_spots.py      # перезапись списка счётчиков (см. файл)
 bot.db             # SQLite база (создаётся при запуске)
 bot.log            # логи (создаётся при запуске)
 ```

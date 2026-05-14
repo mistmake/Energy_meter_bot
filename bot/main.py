@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from logging.handlers import RotatingFileHandler
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -19,7 +20,12 @@ def _setup_logging() -> None:
     stream = logging.StreamHandler()
     stream.setFormatter(fmt)
 
-    file = logging.FileHandler(settings.log_path, encoding="utf-8")
+    file = RotatingFileHandler(
+        settings.log_path,
+        maxBytes=2_000_000,
+        backupCount=3,
+        encoding="utf-8",
+    )
     file.setFormatter(fmt)
 
     root = logging.getLogger()
@@ -49,14 +55,19 @@ async def main() -> None:
 
     await bot.delete_webhook(drop_pending_updates=True)
     await bot.set_my_commands([
-        BotCommand(command="start", description="Запуск бота"),
-        BotCommand(command="data", description="Посмотреть данные"),
-        BotCommand(command="add_spot", description="Добавить счётчик"),
-        BotCommand(command="sync", description="Синхронизировать с Google Sheets"),
-        BotCommand(command="cancel", description="Отменить действие"),
+        BotCommand(command="start", description="🚀 Запуск бота"),
+        BotCommand(command="data", description="📊 Посмотреть данные"),
+        BotCommand(command="add_spot", description="➕ Добавить счётчик"),
+        BotCommand(command="sync", description="🔄 Синхронизировать с Google Sheets"),
+        BotCommand(command="undo", description="↩️ Удалить последнюю запись"),
+        BotCommand(command="delete_record", description="🗑 Удалить запись"),
+        BotCommand(command="rename_spot", description="✏️ Переименовать счётчик"),
+        BotCommand(command="delete_spot", description="❌ Удалить счётчик"),
+        BotCommand(command="cancel", description="🚫 Отменить действие"),
     ])
     await dp.start_polling(bot)
 
 
 if __name__ == "__main__":
     asyncio.run(main())
+
