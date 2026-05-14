@@ -56,6 +56,7 @@ async def main() -> None:
     await bot.delete_webhook(drop_pending_updates=True)
     await bot.set_my_commands([
         BotCommand(command="start", description="🚀 Запуск бота"),
+        BotCommand(command="help", description="❓ Как пользоваться"),
         BotCommand(command="data", description="📊 Посмотреть данные"),
         BotCommand(command="add_spot", description="➕ Добавить счётчик"),
         BotCommand(command="sync", description="🔄 Синхронизировать с Google Sheets"),

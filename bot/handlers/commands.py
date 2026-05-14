@@ -41,6 +41,29 @@ BTN_DELETE_SPOT = "❌ Удалить счётчик"
 BTN_CANCEL = "🚫 Отменить"
 
 
+HELP_TEXT = (
+    "<b>Как пользоваться ботом</b>\n"
+    "\n"
+    "📸 <b>Снять показание</b> — пришлите фото счётчика или введите число текстом, "
+    "потом выберите счётчик из списка и подтвердите.\n"
+    "\n"
+    "Если бот ошибся при распознавании — нажмите <b>❌ Некорректно</b> и пришлите "
+    "значение текстом (точка или запятая: <code>12345.6</code>).\n"
+    "\n"
+    "<b>Советы по фото:</b> снимайте прямо, без бликов, чтобы были видны все цифры — "
+    "включая красные (доли кВт·ч) на механических счётчиках.\n"
+    "\n"
+    "<b>Кнопки меню:</b>\n"
+    "📊 Данные — прирост по счётчикам + ссылка на таблицу\n"
+    "➕ Добавить счётчик — перед первым замером\n"
+    "🔄 Синхронизировать — вручную обновить Google-таблицу\n"
+    "↩️ Удалить последнюю — откатить вашу последнюю запись\n"
+    "🗑 Удалить запись — выбрать любую запись и стереть\n"
+    "✏️ Переименовать / ❌ Удалить счётчик\n"
+    "🚫 Отменить — прервать текущее действие"
+)
+
+
 def _main_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
@@ -138,9 +161,16 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
         db.add_user(user.id, user.username)
     await state.clear()
     await message.answer(
-        "📸 Пришлите фото счётчика в чат, чтобы создать новую запись.",
+        "📸 Пришлите фото счётчика в чат, чтобы создать новую запись.\n\n"
+        "Подробная инструкция — /help.",
         reply_markup=_main_keyboard(),
     )
+
+
+@router.message(Command("help"))
+async def cmd_help(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await message.answer(HELP_TEXT, reply_markup=_main_keyboard())
 
 
 @router.message(or_f(Command("data"), F.text == BTN_DATA))

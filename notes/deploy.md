@@ -89,12 +89,7 @@ systemctl status energy-meter-bot
 **Шаг 1 — загрузить изменения на сервер:**
 
 ```bash
-rsync -av -e "ssh -p 2222" \                                                                                                                                                                         
-    --exclude='.venv' --exclude='.git' --exclude='__pycache__' \                                                                                                                                         
-    --exclude='bot.db' --exclude='bot.log' \                                                                                                                                                           
-    --exclude='.env' --exclude='gcp-credentials.json' \                                                                                                                                                  
-    --exclude='img/' --exclude='.idea' --exclude='.DS_Store' \
-    ./ root@159.65.197.97:/opt/energy-meter-bot/ 
+rsync -av -e "ssh -p 2222" --exclude='.venv' --exclude='.git' --exclude='__pycache__' --exclude='bot.db' --exclude='bot.log' --exclude='.env' --exclude='gcp-credentials.json' --exclude='img/' --exclude='.idea' --exclude='.DS_Store' ./ root@159.65.197.97:/opt/energy-meter-bot/ 
 ```
 
 **Шаг 2 — перезапустить бота:**
